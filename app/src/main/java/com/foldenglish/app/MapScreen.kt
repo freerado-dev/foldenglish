@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditOff
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,7 +61,7 @@ fun Modifier.dashed(c: Color, r: Dp = 10.dp) = drawBehind {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MapScreen(maps: List<MapItem>, index: Int, speaker: Speaker, onBack: () -> Unit, onGo: (Int) -> Unit) {
+fun MapScreen(maps: List<MapItem>, index: Int, speaker: Speaker, onBack: () -> Unit, onDrill: (MapItem) -> Unit, onGo: (Int) -> Unit) {
     val ctx = LocalContext.current
     val m = maps[index]
     var draw by remember { mutableStateOf(false) }
@@ -75,6 +77,7 @@ fun MapScreen(maps: List<MapItem>, index: Int, speaker: Speaker, onBack: () -> U
                 title = { Text(m.t, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontSize = 17.sp) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Späť") } },
                 actions = {
+                    IconButton(onClick = { speaker.stop(); onDrill(m) }) { Icon(Icons.Default.Mic, "Hovor – precvič vety", tint = B2) }
                     TextButton(onClick = { slow = !slow; speaker.slow = slow }) {
                         Text(if (slow) "🐢 0,6×" else "1×", fontWeight = FontWeight.Bold)
                     }
@@ -102,7 +105,12 @@ fun MapScreen(maps: List<MapItem>, index: Int, speaker: Speaker, onBack: () -> U
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll, enabled = !draw),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.width(cw).padding(horizontal = 10.dp)) {
-                        MapContent(m, "${m.lv} · mapa ${index + 1} / ${maps.size}", wide, speaker, maps.firstOrNull { it.id == m.n }) { n -> onGo(maps.indexOfFirst { it.id == n }) }
+                        val nx = maps.firstOrNull { it.id == m.n }
+                        val go: (String) -> Unit = { n -> onGo(maps.indexOfFirst { it.id == n }) }
+                        val pos = maps.filter { it.lv == m.lv }.indexOf(m) + 1
+                        val badge = "${m.lv} · ${pos} / ${maps.count { it.lv == m.lv }}"
+                        if (m.isPhrases) PhraseContent(m, badge, wide, speaker, nx, go) { onDrill(m) }
+                        else MapContent(m, badge, wide, speaker, nx, go) { onDrill(m) }
                         InkLayer(strokes, draw, tool,
                             onBeforeChange = { history.add(strokes.toList()); if (history.size > 50) history.removeAt(0) },
                             onChange = save, modifier = Modifier.matchParentSize())
@@ -159,7 +167,7 @@ private fun ToolBar(tool: Tool, onTool: (Tool) -> Unit, canUndo: Boolean, onUndo
 }
 
 @Composable
-private fun MapContent(m: MapItem, badge: String, wide: Boolean, sp: Speaker, next: MapItem?, onNext: (String) -> Unit) {
+private fun MapContent(m: MapItem, badge: String, wide: Boolean, sp: Speaker, next: MapItem?, onNext: (String) -> Unit, onDrill: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Color.White, RoundedCornerShape(22.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -242,7 +250,9 @@ private fun MapContent(m: MapItem, badge: String, wide: Boolean, sp: Speaker, ne
         } else {
             b1(Modifier.fillMaxWidth()); b2(Modifier.fillMaxWidth()); b3(Modifier.fillMaxWidth()); b4(Modifier.fillMaxWidth())
         }
-        MBox(5, "Ako si to zapamätať", B5, Modifier.fillMaxWidth()) {
+        DialogBox(5, m, sp)
+        DrillBanner(m, onDrill)
+        MBox(6, "Ako si to zapamätať", B5, Modifier.fillMaxWidth()) {
             m.z.forEachIndexed { j, z ->
                 Row(Modifier.padding(vertical = 3.dp)) {
                     Text("${j + 1}  ", color = B5, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
@@ -303,4 +313,106 @@ private fun Tag(s: String, c: Color) {
 @Composable
 private fun Speak() {
     Icon(Icons.AutoMirrored.Filled.VolumeUp, "Prehrať", tint = MUT.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+}
+
+val B6 = Color(0xFF0C8599); val T6 = Color(0xFFE3FAFC)
+
+@Composable
+private fun DialogBox(n: Int, m: MapItem, sp: Speaker) {
+    if (m.d.isEmpty()) return
+    MBox(n, "Rozhovor", B6, Modifier.fillMaxWidth()) {
+        m.d.forEach { (who, en, sk) ->
+            val isA = who == "A"
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isA) Arrangement.Start else Arrangement.End) {
+                Column(
+                    Modifier.fillMaxWidth(0.86f).padding(vertical = 4.dp)
+                        .background(if (isA) T6 else T1, RoundedCornerShape(14.dp))
+                        .clickable { sp.say(en) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(rich(en, if (isA) B6 else B1, sp), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = INK)
+                    Text(sk, fontSize = 14.sp, color = MUT)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = { sp.sayLines(m.d.map { it.first to it.second }) }) {
+            Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Prehrať celý rozhovor")
+        }
+    }
+}
+
+@Composable
+private fun DrillBanner(m: MapItem, onDrill: () -> Unit) {
+    if (m.q.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().background(B2, RoundedCornerShape(18.dp)).clickable { onDrill() }.padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Mic, null, tint = B2, modifier = Modifier.size(28.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Hovor: precvič ${m.q.size} viet nahlas", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            Text("Uvidíš vetu po slovensky, povieš ju po anglicky a appka ťa skontroluje.", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun PhraseContent(m: MapItem, badge: String, wide: Boolean, sp: Speaker, next: MapItem?, onNext: (String) -> Unit, onDrill: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Color.White, RoundedCornerShape(22.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(badge, color = B5, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
+                modifier = Modifier.background(T5, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 2.dp))
+            Row(Modifier.clickable { sp.say(m.c) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(m.c, fontFamily = Caveat, fontSize = 46.sp, color = INK, textAlign = TextAlign.Center)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.AutoMirrored.Filled.VolumeUp, "Prehrať", tint = MUT, modifier = Modifier.size(22.dp))
+            }
+            Text(m.t, color = MUT, fontWeight = FontWeight.Bold, fontSize = 17.sp, textAlign = TextAlign.Center)
+            if (m.intro.isNotEmpty()) Text(m.intro, color = MUT, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+        }
+        val groups = m.g.withIndex().toList()
+        if (wide) groups.chunked(2).forEach { pair ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                pair.forEach { (k, gr) -> PhraseGroup(k, gr.first, gr.second, sp, Modifier.weight(1f).fillMaxHeight()) }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        } else groups.forEach { (k, gr) -> PhraseGroup(k, gr.first, gr.second, sp, Modifier.fillMaxWidth()) }
+        if (m.tips.isNotEmpty()) MBox(m.g.size + 1, "Dobré vedieť", B4, Modifier.fillMaxWidth()) {
+            m.tips.forEach { Bullet(rich(it, B4, sp)) }
+        }
+        DialogBox(m.g.size + 2, m, sp)
+        DrillBanner(m, onDrill)
+        if (next != null) {
+            Text(buildAnnotatedString {
+                append("Ďalšia téma: ")
+                withStyle(SpanStyle(color = B5, fontWeight = FontWeight.ExtraBold)) { append(next.t) }
+                append("  →")
+            }, fontSize = 15.sp, color = INK, modifier = Modifier.fillMaxWidth().background(T5, RoundedCornerShape(12.dp))
+                .clickable { onNext(next.id) }.padding(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun PhraseGroup(k: Int, title: String, list: List<Pair<String, String>>, sp: Speaker, md: Modifier) {
+    val (c, t) = listOf(B1 to T1, B2 to T2, B3 to T3, B4 to T4)[k % 4]
+    MBox(k + 1, title, c, md) {
+        list.forEach { (en, sk) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(t, RoundedCornerShape(12.dp))
+                .clickable { sp.say(en) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(en, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = INK)
+                    Text(sk, fontSize = 14.sp, color = MUT)
+                }
+                Speak()
+            }
+        }
+    }
 }
