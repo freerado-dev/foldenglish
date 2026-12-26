@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import org.json.JSONArray
@@ -25,16 +27,16 @@ import java.io.File
 /** One drawn line. Points are stored in dp, relative to the map content. */
 data class InkStroke(val color: Color, val width: Float, val pts: List<Offset>)
 
-data class Tool(val name: String, val color: Color, val width: Float, val erase: Boolean = false)
+data class Tool(val name: String, val short: String, val color: Color, val width: Float, val erase: Boolean = false)
 
 val TOOLS = listOf(
-    Tool("Červené pero", Color(0xFFE03131), 3f),
-    Tool("Modré pero", Color(0xFF1C7ED6), 3f),
-    Tool("Zelené pero", Color(0xFF2F9E44), 3f),
-    Tool("Čierne pero", Color(0xFF1C2433), 3f),
-    Tool("Žltý zvýrazňovač", Color(0x66FFD43B), 20f),
-    Tool("Ružový zvýrazňovač", Color(0x55F783AC), 20f),
-    Tool("Guma", Color.Transparent, 0f, erase = true),
+    Tool("Červené pero", "Pero", Color(0xFFE03131), 3f),
+    Tool("Modré pero", "Pero", Color(0xFF1C7ED6), 3f),
+    Tool("Zelené pero", "Pero", Color(0xFF2F9E44), 3f),
+    Tool("Čierne pero", "Pero", Color(0xFF1C2433), 3f),
+    Tool("Žltý zvýrazňovač", "Zvýraz.", Color(0x66FFD43B), 20f),
+    Tool("Ružový zvýrazňovač", "Zvýraz.", Color(0x55F783AC), 20f),
+    Tool("Guma", "Guma", Color.Transparent, 0f, erase = true),
 )
 
 object InkStore {
@@ -90,23 +92,41 @@ fun InkLayer(
             down.consume()
             var erased = false
             fun erase(pos: Offset) {
-                val r = 16f * density
-                val hit = strokes.filter { s -> s.pts.any { (it * density - pos).getDistance() < r + s.width * density / 2 } }
-                if (hit.isNotEmpty()) {
+                val r = 14f * density
+                var changed = false
+                val out = ArrayList<InkStroke>(strokes.size)
+                for (st in strokes) {
+                    val rr = r + st.width * density / 2
+                    if (st.pts.none { (it * density - pos).getDistance() < rr }) { out.add(st); continue }
+                    changed = true
+                    // Keep the parts of the line the eraser did not touch.
+                    var part = ArrayList<Offset>()
+                    for (pt in st.pts) {
+                        if ((pt * density - pos).getDistance() < rr) {
+                            if (part.size > 1) out.add(st.copy(pts = part))
+                            part = ArrayList()
+                        } else part.add(pt)
+                    }
+                    if (part.size > 1) out.add(st.copy(pts = part))
+                }
+                if (changed) {
                     if (!erased) { onBeforeChange(); erased = true }
-                    strokes.removeAll(hit)
+                    strokes.clear(); strokes.addAll(out)
                 }
             }
-            if (tool.erase) erase(down.position) else { current.clear(); current.add(down.position / density) }
+            // S Pen: holding the side button (or using an eraser tip) erases too.
+            val eraseNow = tool.erase || down.type == PointerType.Eraser
+            if (eraseNow) erase(down.position) else { current.clear(); current.add(down.position / density) }
             while (true) {
                 val ev = awaitPointerEvent()
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                 if (!ch.pressed) break
-                if (tool.erase) erase(ch.position) else current.add(ch.position / density)
+                if (eraseNow || ev.buttons.isSecondaryPressed) erase(ch.position) else current.add(ch.position / density)
                 ch.consume()
             }
-            if (tool.erase) {
+            if (eraseNow || erased) {
                 if (erased) onChange()
+                current.clear()
             } else if (current.isNotEmpty()) {
                 onBeforeChange()
                 strokes.add(InkStroke(tool.color, tool.width, current.toList()))

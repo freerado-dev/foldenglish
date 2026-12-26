@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -25,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -102,7 +102,7 @@ fun MapScreen(maps: List<MapItem>, index: Int, speaker: Speaker, onBack: () -> U
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll, enabled = !draw),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.width(cw).padding(horizontal = 10.dp)) {
-                        MapContent(m, wide, speaker, maps.firstOrNull { it.id == m.n }) { n -> onGo(maps.indexOfFirst { it.id == n }) }
+                        MapContent(m, "${m.lv} · mapa ${index + 1} / ${maps.size}", wide, speaker, maps.firstOrNull { it.id == m.n }) { n -> onGo(maps.indexOfFirst { it.id == n }) }
                         InkLayer(strokes, draw, tool,
                             onBeforeChange = { history.add(strokes.toList()); if (history.size > 50) history.removeAt(0) },
                             onChange = save, modifier = Modifier.matchParentSize())
@@ -133,16 +133,23 @@ private fun ToolBar(tool: Tool, onTool: (Tool) -> Unit, canUndo: Boolean, onUndo
     ) {
         TOOLS.forEach { t ->
             val sel = t == tool
-            Box(
-                Modifier.size(48.dp).border(if (sel) 3.dp else 0.dp, if (sel) INK else Color.Transparent, CircleShape)
-                    .clickable { onTool(t) }.padding(8.dp),
-                contentAlignment = Alignment.Center,
+            Column(
+                Modifier.width(if (t.erase) 64.dp else 54.dp)
+                    .background(if (sel) T1 else Color.Transparent, RoundedCornerShape(12.dp))
+                    .border(if (sel) 2.dp else 0.dp, if (sel) B1 else Color.Transparent, RoundedCornerShape(12.dp))
+                    .clickable { onTool(t) }.padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                when {
-                    t.erase -> Icon(Icons.Default.AutoFixNormal, t.name, tint = INK)
-                    t.width > 10 -> Box(Modifier.size(width = 26.dp, height = 14.dp).background(t.color.copy(alpha = 0.8f), RoundedCornerShape(4.dp)))
-                    else -> Box(Modifier.size(24.dp).background(t.color, CircleShape))
+                Box(Modifier.height(26.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        t.erase -> Box(Modifier.size(width = 30.dp, height = 18.dp).rotate(-25f)
+                            .background(Color(0xFFFFA8C5), RoundedCornerShape(4.dp))
+                            .border(1.5.dp, INK, RoundedCornerShape(4.dp)))
+                        t.width > 10 -> Box(Modifier.size(width = 26.dp, height = 14.dp).background(t.color.copy(alpha = 0.8f), RoundedCornerShape(4.dp)))
+                        else -> Box(Modifier.size(22.dp).background(t.color, CircleShape))
+                    }
                 }
+                Text(t.short, fontSize = 11.sp, fontWeight = if (sel || t.erase) FontWeight.ExtraBold else FontWeight.Normal, color = INK)
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -152,14 +159,14 @@ private fun ToolBar(tool: Tool, onTool: (Tool) -> Unit, canUndo: Boolean, onUndo
 }
 
 @Composable
-private fun MapContent(m: MapItem, wide: Boolean, sp: Speaker, next: MapItem?, onNext: (String) -> Unit) {
+private fun MapContent(m: MapItem, badge: String, wide: Boolean, sp: Speaker, next: MapItem?, onNext: (String) -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Color.White, RoundedCornerShape(22.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Hero
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${m.lv}", color = B5, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
+            Text(badge, color = B5, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
                 modifier = Modifier.background(T5, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 2.dp))
             Row(Modifier.clickable { sp.say(m.c) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(m.c, fontFamily = Caveat, fontSize = 48.sp, color = INK, textAlign = TextAlign.Center)
