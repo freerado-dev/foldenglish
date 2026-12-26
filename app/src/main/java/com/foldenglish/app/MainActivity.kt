@@ -119,8 +119,11 @@ fun ListScreen(maps: List<MapItem>, srs: Srs, lv: String, tick: Int, onLevel: (S
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (nextUp != null) item(key = "next", span = { GridItemSpan(maxLineSpan) }) {
+                val core = list.filter { it.value.sec.startsWith("Jadro") }
+                val left = core.count { (_, m) -> drillItems(m).any { !srs.seen(it.key) } }
                 InfoCard("Pokračuj: ${nextUp.value.t}",
-                    "Lekcie sú zoradené od najužitočnejších. Ideálne jedna nová denne a k tomu Opakovanie.", "Otvoriť lekciu") { onOpen(nextUp.index) }
+                    if (left > 0) "Jadro: ${core.size - left} z ${core.size} lekcií prejdených. Ideálne jedna nová denne a k tomu Opakovanie."
+                    else "Jadro máš prejdené. Ďalšie lekcie si vyberaj podľa toho, čo práve potrebuješ.", "Otvoriť lekciu") { onOpen(nextUp.index) }
             }
             val groups = list.withIndex().groupBy { it.value.value.sec }
             groups.forEach { (sec, part) ->
