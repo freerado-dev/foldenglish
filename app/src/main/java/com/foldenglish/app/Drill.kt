@@ -1,13 +1,9 @@
 package com.foldenglish.app
 
 import android.Manifest
-import android.content.Context
-import android.content.Intent
+import android.app.Activity
 import android.content.pm.PackageManager
-import android.os.Bundle
-import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
@@ -37,50 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
-/** Wraps Android speech recognition (American English). */
-class Listener(private val ctx: Context, private val onState: (listening: Boolean) -> Unit, private val onResult: (List<String>?, String?) -> Unit) {
-    private var rec: SpeechRecognizer? = null
-
-    fun available() = SpeechRecognizer.isRecognitionAvailable(ctx)
-
-    fun start() {
-        stop()
-        val r = SpeechRecognizer.createSpeechRecognizer(ctx)
-        rec = r
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) = onState(true)
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(v: Float) {}
-            override fun onBufferReceived(b: ByteArray?) {}
-            override fun onEndOfSpeech() = onState(false)
-            override fun onError(e: Int) {
-                onState(false)
-                onResult(null, when (e) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Nič som nepočul. Skús znova."
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
-                        "Rozpoznávanie potrebuje internet alebo stiahnutý offline balík angličtiny."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Povoľ appke mikrofón."
-                    else -> "Rozpoznávanie zlyhalo (chyba $e). Skús znova."
-                })
-            }
-            override fun onResults(b: Bundle?) {
-                onState(false)
-                onResult(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf(), null)
-            }
-            override fun onPartialResults(b: Bundle?) {}
-            override fun onEvent(t: Int, b: Bundle?) {}
-        })
-        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-US")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-        })
-    }
-
-    fun stop() { rec?.destroy(); rec = null }
-}
-
 /**
  * Speaking practice: shows a Slovak sentence, you say it in English,
  * the app checks it, then you hear the correct version.
@@ -93,7 +45,7 @@ fun DrillScreen(title: String, items: List<DrillItem>, speaker: Speaker, srs: Sr
     var pos by remember(items) { mutableIntStateOf(0) }
     var good by remember(items) { mutableIntStateOf(0) }
     var tries by remember(items) { mutableIntStateOf(0) }
-    var listening by remember { mutableStateOf(false) }
+    var mic by remember { mutableStateOf(Mic.IDLE) }
     var result by remember { mutableStateOf<Match.Result?>(null) }
     var revealed by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -112,17 +64,27 @@ fun DrillScreen(title: String, items: List<DrillItem>, speaker: Speaker, srs: Sr
         }
     }
 
+    fun heard(res: List<String>) {
+        val cur = current ?: return
+        val r = Match.check(cur.answers, res)
+        result = r; tries++
+        grade(r.correct)
+        if (r.correct) speaker.say(cur.answers.first())
+    }
+    // Last resort when no recognition service answers: Google's own voice window
+    var useDialog by remember { mutableStateOf(false) }
+    val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val res = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty().filter { it.isNotBlank() }
+        if (r.resultCode == Activity.RESULT_OK && res.isNotEmpty()) { useDialog = true; error = null; heard(res) }
+        else { useDialog = false; error = error ?: "Nič som nepočul. Skús znova." }
+    }
+    fun openDialog(message: String?) {
+        error = message
+        try { dialog.launch(Listener.intent()) }
+        catch (_: Exception) { useDialog = false; error = message ?: "Rozpoznávanie reči sa nepodarilo otvoriť. Skús znova." }
+    }
     val listener = remember {
-        Listener(ctx, { listening = it }) { res, err ->
-            error = err
-            val cur = current
-            if (res != null && cur != null) {
-                val r = Match.check(cur.answers, res)
-                result = r; tries++
-                grade(r.correct)
-                if (r.correct) speaker.say(cur.answers.first())
-            }
-        }
+        Listener(ctx, { mic = it }, { res, err -> error = err; if (res != null) heard(res) }, { openDialog(it) })
     }
     DisposableEffect(Unit) { onDispose { listener.stop() } }
 
@@ -131,12 +93,12 @@ fun DrillScreen(title: String, items: List<DrillItem>, speaker: Speaker, srs: Sr
     }
     fun listen() {
         error = null
-        if (!listener.available()) { error = "Na telefóne chýba rozpoznávanie reči. Nainštaluj Google appku alebo Speech Services."; return }
+        if (useDialog) { speaker.stop(); openDialog(null); return }
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             speaker.stop(); listener.start()
         } else perm.launch(Manifest.permission.RECORD_AUDIO)
     }
-    fun next() { pos++; result = null; revealed = false; error = null; tries = 0 }
+    fun next() { listener.stop(); pos++; result = null; revealed = false; error = null; tries = 0 }
 
     Scaffold(
         containerColor = BG,
@@ -173,8 +135,13 @@ fun DrillScreen(title: String, items: List<DrillItem>, speaker: Speaker, srs: Sr
                 Text(item.sk, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = INK, textAlign = TextAlign.Center,
                     lineHeight = 32.sp, modifier = Modifier.padding(vertical = 12.dp))
 
-                MicButton(listening) { if (listening) listener.stop().also { listening = false } else listen() }
-                Text(if (listening) "Počúvam… hovor" else "Ťukni a hovor", color = MUT, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                MicButton(mic == Mic.LISTENING) { if (mic == Mic.IDLE) listen() else listener.stop() }
+                Text(when (mic) {
+                    Mic.IDLE -> "Ťukni a hovor"
+                    Mic.STARTING -> "Zapínam mikrofón… počkaj"
+                    Mic.LISTENING -> "Počúvam… hovor"
+                    Mic.PROCESSING -> "Vyhodnocujem…"
+                }, color = MUT, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
 
                 error?.let { Text(it, color = RED, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp)) }
 
@@ -205,14 +172,14 @@ fun DrillScreen(title: String, items: List<DrillItem>, speaker: Speaker, srs: Sr
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (result?.correct != true && !revealed) {
-                        OutlinedButton(onClick = { revealed = true; grade(false); speaker.say(item.answers.first()) }) { Text("Ukáž odpoveď") }
+                        OutlinedButton(onClick = { listener.stop(); revealed = true; grade(false); speaker.say(item.answers.first()) }) { Text("Ukáž odpoveď") }
                     }
                     if (result != null || revealed) {
                         Button(onClick = ::next, colors = ButtonDefaults.buttonColors(containerColor = B1)) { Text("Ďalej →") }
                     }
                 }
                 if (result == null && !revealed) {
-                    TextButton(onClick = { revealed = true }) { Text("Nemôžem teraz hovoriť – ukáž a ohodnotím sa sám", fontSize = 13.sp) }
+                    TextButton(onClick = { listener.stop(); revealed = true }) { Text("Nemôžem teraz hovoriť – ukáž a ohodnotím sa sám", fontSize = 13.sp) }
                 }
                 if (revealed && result == null && item.key !in firstTry) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -58,9 +58,11 @@ object Match {
     fun words(s: String): List<String> {
         var t = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
         t = t.replace('’', '\'').replace("okay", "ok").replace("o'clock", "oclock")
+            .replace("wi-fi", "wifi").replace("gonna", "going to").replace("wanna", "want to").replace("gotta", "got to")
         t = t.replace(Regex("(\\d+):(\\d+)"), "$1 $2")
         for ((a, b) in contractions) t = t.replace(a, b)
         t = t.replace(Regex("[^a-z0-9 ]"), " ")
+        t = t.replace(Regex("\\b(have )?got to\\b"), "have to")
         return t.split(Regex("\\s+")).filter { it.isNotBlank() }.flatMap { w ->
             val n = w.toIntOrNull()
             if (n != null && n < 100) num(n).split(" ") else listOf(w)

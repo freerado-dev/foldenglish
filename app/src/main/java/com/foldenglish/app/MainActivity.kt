@@ -13,8 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -106,14 +108,27 @@ fun ListScreen(maps: List<MapItem>, srs: Srs, lv: String, tick: Int, onLevel: (S
             ReviewPane(maps, srs, due, pad, onDrill)
             return@Scaffold
         }
+        val list = remember(maps, lv) { maps.withIndex().filter { it.value.lv == lv } }
+        // the first phrase lesson that still has sentences you haven't tried
+        val nextUp = remember(tick, lv) { if (lv != "Frázy") null else list.firstOrNull { (_, m) -> drillItems(m).any { !srs.seen(it.key) } } }
         LazyVerticalGrid(
+            state = key(lv) { rememberLazyGridState() },
             columns = GridCells.Adaptive(260.dp),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val list = maps.withIndex().filter { it.value.lv == lv }
-            itemsIndexed(list, key = { _, it -> it.value.id }) { n, (i, m) ->
+            if (nextUp != null) item(key = "next", span = { GridItemSpan(maxLineSpan) }) {
+                InfoCard("Pokračuj: ${nextUp.value.t}",
+                    "Lekcie sú zoradené od najužitočnejších. Ideálne jedna nová denne a k tomu Opakovanie.", "Otvoriť lekciu") { onOpen(nextUp.index) }
+            }
+            val groups = list.withIndex().groupBy { it.value.value.sec }
+            groups.forEach { (sec, part) ->
+            if (sec.isNotEmpty()) item(key = "sec-$sec", span = { GridItemSpan(maxLineSpan) }) {
+                Text(sec, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = INK, modifier = Modifier.padding(top = 10.dp, start = 4.dp))
+            }
+            itemsIndexed(part, key = { _, it -> it.value.value.id }) { _, (n, entry) ->
+                val (i, m) = entry
                 val items = drillItems(m)
                 val known = items.count { srs.known(it.key) }
                 Row(
@@ -134,6 +149,7 @@ fun ListScreen(maps: List<MapItem>, srs: Srs, lv: String, tick: Int, onLevel: (S
                     if (m.id in inked) Icon(Icons.Default.Edit, "Máš poznámky", tint = B3, modifier = Modifier.size(18.dp))
                 }
             }
+            }
         }
     }
 }
@@ -148,7 +164,9 @@ private fun ReviewPane(maps: List<MapItem>, srs: Srs, due: List<DrillItem>, pad:
             else "${due.size} viet z rôznych máp. Opakovanie v správny čas je najrýchlejšia cesta, ako si ich zapamätať natrvalo.",
             if (due.isEmpty()) null else "Začať (${due.size})") { onDrill(DrillReq("Opakovanie", due.shuffled())) }
         listOf("A1" to "Zmiešané A1", "A2" to "Zmiešané A2", "Frázy" to "Zmiešané frázy").forEach { (k, label) ->
-            val pool = maps.filter { it.lv == k }.flatMap(::drillItems)
+            val all = maps.filter { it.lv == k }.flatMap(::drillItems)
+            // once you have practised enough, mix only sentences you have already met
+            val pool = all.filter { srs.seen(it.key) }.takeIf { it.size >= 10 } ?: all
             InfoCard(label, "10 náhodných viet z rôznych tém. Striedanie tém pomáha zapamätať si gramatiku dlhšie.", "Začať") {
                 onDrill(DrillReq(label, pool.shuffled().take(10)))
             }

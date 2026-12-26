@@ -21,6 +21,8 @@ data class MapItem(
     val intro: String = "",
     val g: List<Pair<String, List<Pair<String, String>>>> = emptyList(),
     val tips: List<String> = emptyList(),
+    /** Section heading in the phrase list. */
+    val sec: String = "",
 ) {
     val isPhrases get() = g.isNotEmpty()
 }
@@ -47,6 +49,7 @@ fun loadMaps(ctx: Context): List<MapItem> {
             intro = o.optString("intro"),
             g = if (g == null) emptyList() else List(g.length()) { k -> g.getJSONArray(k).let { l -> l.getString(0) to l.getJSONArray(1).pairs() } },
             tips = o.optJSONArray("tips").strs(),
+            sec = o.optString("sec"),
         )
     }
 }
