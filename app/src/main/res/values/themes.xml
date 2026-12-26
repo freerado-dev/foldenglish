@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.FoldEnglish" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F3F5F9</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>
